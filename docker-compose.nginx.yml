@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: shopapi_postgres
+    environment:
+      POSTGRES_DB: shopapi
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shopapi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app_main:
+    build: .
+    container_name: shopapi_app_main
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@postgres:5432/shopapi
+      APP_CREATE_TABLES: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app_read1:
+    build: .
+    container_name: shopapi_app_read1
+    environment:
+      DATABASE_URL: postgresql+psycopg2://shopapi_readonly:readonly@postgres:5432/shopapi
+      APP_CREATE_TABLES: "false"
+    depends_on:
+      - app_main
+
+  app_read2:
+    build: .
+    container_name: shopapi_app_read2
+    environment:
+      DATABASE_URL: postgresql+psycopg2://shopapi_readonly:readonly@postgres:5432/shopapi
+      APP_CREATE_TABLES: "false"
+    depends_on:
+      - app_main
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: shopapi_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@shopapi.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+      SCRIPT_NAME: /admin
+    depends_on:
+      - postgres
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: shopapi_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./static:/usr/share/nginx/html:ro
+      - ./certs:/etc/nginx/certs:ro
+      - nginx_cache:/var/cache/nginx
+    depends_on:
+      - app_main
+      - app_read1
+      - app_read2
+      - pgadmin
+
+volumes:
+  postgres_data:
+  nginx_cache:
